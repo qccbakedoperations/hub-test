@@ -299,6 +299,7 @@ var HUB = (function () {
       access: Array.isArray(res.access) ? res.access.slice() : [],
       apps: Array.isArray(res.apps) ? res.apps.slice() : [],
       sites: Array.isArray(res.sites) ? res.sites.slice() : [],
+      shared: !!res.shared,
       pinHash: String(pinHash || ''),
       deviceId: String(deviceId || ''),
       createdAt: now,
@@ -319,6 +320,8 @@ var HUB = (function () {
     if (!isValidId(s.id) || !/^[0-9a-f]{64}$/.test(String(s.pinHash || '')) || !Array.isArray(s.apps)) return { ok: false, reason: 'bad' };
     var now = nowMs == null ? Date.now() : nowMs;
     if (typeof s.expiresAt !== 'number' || !(s.expiresAt > now)) return { ok: false, reason: 'expired' };
+    // An older session that has no "shared" field is a personal ID.
+    s.shared = !!s.shared;
     return { ok: true, session: s };
   }
 
@@ -637,12 +640,12 @@ var HUB_APP = (function () {
     var bar = $('idbar-home');
     if (bar && s) {
       bar.innerHTML =
-        '<span class="id-item"><i>Name</i><b>' + escapeHtml(s.name) + '</b></span>' +
+        '<span class="id-item"><i>' + (s.shared ? 'Shared ID' : 'Name') + '</i><b>' + escapeHtml(s.name) + '</b></span>' +
         '<span class="id-item"><i>ID</i><b>' + escapeHtml(s.id) + '</b></span>' +
         '<span class="id-item"><i>Role</i><b>' + escapeHtml(s.role) + '</b></span>';
     }
-    var first = s ? HUB.firstName(s.name) : '';
-    setText('home-title', first ? 'Hello, ' + first : 'Your apps');
+    var first = s && !s.shared ? HUB.firstName(s.name) : '';
+    setText('home-title', s && s.shared ? ('Shared ID: ' + s.name) : (first ? 'Hello, ' + first : 'Your apps'));
     var list = s ? HUB.visibleApps(s.apps, CONFIG.apps) : [];
     var box = $('apps-list');
     var empty = $('apps-empty');
@@ -655,9 +658,11 @@ var HUB_APP = (function () {
     var usable = list.filter(function (a) { return a.enabled && a.linkSet; }).length;
     if (hint) {
       hint.hidden = list.length === 0;
-      hint.textContent = usable
-        ? 'Tap an app to open it. You stay logged in on all QCC apps on this phone until you log out.'
-        : (list.length ? HUB.MESSAGES.nonenabled : '');
+      hint.textContent = s && s.shared
+        ? 'This is a shared ID. Type your name in the app when you record something.'
+        : (usable
+          ? 'Tap an app to open it. You stay logged in on all QCC apps on this phone until you log out.'
+          : (list.length ? HUB.MESSAGES.nonenabled : ''));
     }
   }
 
