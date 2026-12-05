@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>[TEST] QCC Apps</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ea580c">
+<style>
+:root {
+  --bg: #eef0f6;
+  --card: #ffffff;
+  --ink: #1c2330;
+  --muted: #5c6b7a;
+  --line: #d5dde6;
+  --header: #1e2a5a;
+  --header-ink: #f8fafc;
+  --accent: #3341a8;
+  --accent-press: #27338a;
+  --danger: #d33;
+  --danger-bg: #fff4f4;
+  --shadow: 0 1px 3px rgba(16, 24, 40, .12);
+  --radius: 10px;
+  --tap: 56px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+button { font: inherit; touch-action: manipulation; cursor: pointer; border: 0; border-radius: 8px; min-height: var(--tap); padding: 0 16px; font-size: 16px; font-weight: 700; }
+button:disabled { opacity: .45; cursor: default; }
+.etext { color: var(--danger); font-size: 14px; margin-top: 4px; }
+.hint { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.status { color: var(--muted); font-size: 14px; text-align: center; min-height: 18px; margin: 0; }
+.empty { color: var(--muted); font-size: 15px; line-height: 1.45; background: #fff; border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+.empty[hidden] { display: none; }
+[hidden] { display: none !important; }
+
+.banner { display: none; padding: 8px 14px; font-size: 13px; font-weight: 700; text-align: center; }
+.banner.on { display: block; }
+.banner.info { background: #ecfdf5; color: #065f46; }
+.banner.warn { background: #fff7ed; color: #9a3412; }
+
+#app { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.screen { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.screen.on { display: flex; }
+
+.topbar { flex: 0 0 auto; background: var(--header); color: var(--header-ink); font-size: 14px; }
+.topbar-main { min-height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+.topbar .brand { font-weight: 800; letter-spacing: .06em; }
+.topbar .meta { color: #c7d0ff; }
+.topbar .spacer { flex: 1; }
+.topbar button { min-height: 40px; padding: 0 12px; font-size: 13px; background: #2a3680; color: #fff; }
+.topbar button.ghost { background: transparent; color: #dfe4ff; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #34d399; margin-right: 6px; }
+.dot.off { background: #f87171; }
+
+.idbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; padding: 6px 12px; background: #eef0fb; color: #1c2330; border-bottom: 2px solid #6677dd; font-size: 15px; }
+.idbar[hidden] { display: none; }
+.id-item { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.id-item i { font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #2a3680; margin-right: 6px; }
+.id-item b { font-size: 16px; }
+
+.center-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; overflow: auto; gap: 12px; }
+.card { background: var(--card); border-radius: 14px; padding: 22px; box-shadow: var(--shadow); width: 100%; max-width: 480px; }
+.card h1 { margin: 0 0 8px; font-size: 24px; text-align: center; }
+.logo { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 16px; background: var(--accent); color: #fff; font-weight: 800; font-size: 22px; letter-spacing: .04em; display: flex; align-items: center; justify-content: center; }
+.login-err { text-align: center; min-height: 20px; font-weight: 700; }
+
+.pin-dots { display: flex; justify-content: center; gap: 12px; margin: 16px 0; }
+.pin-dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #94a3b8; background: transparent; }
+.pin-dots span.on { background: var(--header); border-color: var(--header); }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 360px; margin: 10px auto 0; }
+.keypad button { min-height: 68px; font-size: 24px; background: #f1f5f9; color: var(--ink); }
+.keypad button:active { background: #dbe4ee; }
+
+.page-wrap { flex: 1; overflow: auto; padding: 14px 12px 24px; }
+.menu-wrap { max-width: 520px; margin: 0 auto; }
+.menu-wrap h1 { margin: 6px 0 4px; font-size: 24px; }
+
+.apps { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.app-btn { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 92px; padding: 14px 16px; background: #fff; color: var(--ink); border-radius: 14px; box-shadow: var(--shadow); border: 2px solid transparent; text-align: left; text-decoration: none; }
+.app-btn:active { background: #eef0fb; border-color: var(--accent); }
+.app-btn.focus { border-color: var(--accent); }
+.app-btn .ico { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 14px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; }
+.app-btn .ico svg { width: 32px; height: 32px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.app-btn .txt { display: flex; flex-direction: column; min-width: 0; }
+.app-btn .txt b { font-size: 20px; }
+.app-btn .txt span { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.app-btn.disabled { opacity: .55; }
+.app-btn.disabled .ico { background: #94a3b8; }
+
+.actions { margin-top: 20px; display: flex; flex-direction: column; gap: 8px; }
+.btn-secondary { background: #fff; color: var(--accent); border: 2px solid var(--accent); }
+.btn-secondary:active { background: #eef0fb; }
+
+body.is-test { --accent: #ea580c; --accent-press: #c2410c; --header: #9a3412; }
+body.is-test { padding-top: 32px; box-sizing: border-box; }
+body.is-test .idbar { background: #fff7ed; border-bottom-color: #fb923c; }
+body.is-test .id-item i { color: #9a3412; }
+#test-app-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 40000; height: 32px; line-height: 32px; background: #ea580c; color: #fff; text-align: center; font-weight: 800; font-size: 14px; letter-spacing: .04em; pointer-events: none; }
+</style>
+</head>
+<body class="is-test">
+<div id="test-app-bar">TEST APP – not the real apps</div>
+<div id="banner" class="banner"></div>
+<div id="app">
+
+  <section id="screen-login" class="screen on">
+    <div class="topbar" id="topbar-login"></div>
+    <div class="center-wrap">
+      <div class="card" style="max-width:420px">
+        <div class="logo" aria-hidden="true">QCC</div>
+        <h1 id="login-title">QCC Apps</h1>
+        <p class="hint" id="login-prompt" style="text-align:center;margin-top:0">Enter your 5-digit employee ID</p>
+        <div class="pin-dots" id="pin-dots" aria-label="Employee ID">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <p class="status" id="status-login" aria-live="polite"></p>
+        <div class="etext login-err" id="e-login" role="alert"></div>
+        <div class="keypad" id="pin-pad">
+          <button type="button" data-act="pin" data-k="1">1</button>
+          <button type="button" data-act="pin" data-k="2">2</button>
+          <button type="button" data-act="pin" data-k="3">3</button>
+          <button type="button" data-act="pin" data-k="4">4</button>
+          <button type="button" data-act="pin" data-k="5">5</button>
+          <button type="button" data-act="pin" data-k="6">6</button>
+          <button type="button" data-act="pin" data-k="7">7</button>
+          <button type="button" data-act="pin" data-k="8">8</button>
+          <button type="button" data-act="pin" data-k="9">9</button>
+          <button type="button" data-act="pin-clear">C</button>
+          <button type="button" data-act="pin" data-k="0">0</button>
+          <button type="button" data-act="pin-del">&larr;</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-home" class="screen">
+    <div class="topbar" id="topbar-home"></div>
+    <div class="idbar" id="idbar-home"></div>
+    <div class="page-wrap">
+      <div class="menu-wrap">
+        <h1 id="home-title">Your apps</h1>
+        <p class="hint" id="home-hint">Tap an app to open it. You stay logged in on all QCC apps on this phone until you log out.</p>
+        <div class="etext" id="e-home"></div>
+        <div class="apps" id="apps-list"></div>
+        <p class="empty" id="apps-empty" hidden></p>
+        <div class="actions">
+          <button type="button" class="btn-secondary" data-act="logout" id="btn-logout-main">Log out</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+/**
+ * QCC Hub logic (plain ES5, no module system): login hashing, the shared qcc_session,
+ * and which apps to show. Used by the page and by the Node tests.
+ * Attaches a HUB object to the global scope (this / window / global).
+ */
+var HUB = (function () {
+  var ID_LENGTH = 5;
+  var SESSION_KEY = 'qcc_session';
+  var SESSION_VERSION = 1;
+  var LOGIN_MAX_FAILS = 5;
+  var LOGIN_LOCK_MS = 5 * 60 * 1000;
+  var URL_PLACEHOLDER = '__CORE_API_URL__';
+  var APP_URL_PLACEHOLDER = 'PLACEHOLDER';
+
+  /* ---------------- sha256 (same code as QCC Core, so hashes match) ---------------- */
+  function sha256Hex(str) {
+    var K = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    function rotr(n, x) { return (x >>> n) | (x << (32 - n)); }
+    function utf8(s) {
+      s = String(s);
+      var b = [];
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c < 0x80) b.push(c);
+        else if (c < 0x800) b.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        else if (c >= 0xd800 && c <= 0xdbff) {
+          i++;
+          var c2 = 65536 + ((c & 0x3ff) << 10) + (s.charCodeAt(i) & 0x3ff);
+          b.push(0xf0 | (c2 >> 18), 0x80 | ((c2 >> 12) & 0x3f), 0x80 | ((c2 >> 6) & 0x3f), 0x80 | (c2 & 0x3f));
+        } else b.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
+      return b;
+    }
+    var bytes = utf8(str);
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    for (var hi = 24; hi >= 0; hi -= 8) bytes.push((Math.floor(bitLen / 4294967296) >>> hi) & 0xff);
+    for (var lo = 24; lo >= 0; lo -= 8) bytes.push((bitLen >>> lo) & 0xff);
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var W = new Array(64);
+    for (var off = 0; off < bytes.length; off += 64) {
+      var t;
+      for (t = 0; t < 16; t++) {
+        var j = off + t * 4;
+        W[t] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+      }
+      for (t = 16; t < 64; t++) {
+        var s0 = rotr(7, W[t - 15]) ^ rotr(18, W[t - 15]) ^ (W[t - 15] >>> 3);
+        var s1 = rotr(17, W[t - 2]) ^ rotr(19, W[t - 2]) ^ (W[t - 2] >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) >>> 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (t = 0; t < 64; t++) {
+        var S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+        var ch = (e & f) ^ (~e & g);
+        var temp1 = (h + S1 + ch + K[t] + W[t]) >>> 0;
+        var S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0;
+      H[3] = (H[3] + d) >>> 0; H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    var hex = '';
+    for (var i = 0; i < 8; i++) hex += ('00000000' + H[i].toString(16)).slice(-8);
+    return hex;
+  }
+
+  // Exactly what Core checks: sha256 hex of (pinSalt + 5-digit ID).
+  function hashPin(pin, salt) {
+    return sha256Hex(String(salt == null ? '' : salt) + String(pin == null ? '' : pin));
+  }
+
+  function isValidId(pin) { return /^\d{5}$/.test(String(pin == null ? '' : pin)); }
+
+  /* ---------------- core url and app links ---------------- */
+  function isCoreUrlUnset(url) {
+    var u = String(url || '').trim();
+    return !u || u.indexOf(URL_PLACEHOLDER) >= 0 || !/^https?:\/\//i.test(u);
+  }
+
+  function isAppUrlUnset(url) {
+    var u = String(url || '').trim();
+    return !u || u.indexOf(APP_URL_PLACEHOLDER) >= 0 || !/^https?:\/\//i.test(u);
+  }
+
+  // Apps to show: only keys Core sent in "apps", in the order of the config list.
+  // Keys this page does not know are ignored; each item says whether its link is set.
+  // An app with enabled:false is still listed (greyed "Coming soon") but can never be opened.
+  // Enabled apps come first; inside each group the config order is kept.
+  function visibleApps(appKeys, configApps) {
+    var want = {};
+    (Array.isArray(appKeys) ? appKeys : []).forEach(function (k) { want[String(k)] = true; });
+    var list = (configApps || []).filter(function (a) { return want[a.key]; }).map(function (a) {
+      return { key: a.key, label: a.label, description: a.description || '', icon: a.icon || a.key, url: a.url,
+        enabled: a.enabled !== false, linkSet: !isAppUrlUnset(a.url) };
+    });
+    return list.filter(function (a) { return a.enabled; }).concat(list.filter(function (a) { return !a.enabled; }));
+  }
+
+  function appByKey(configApps, key) {
+    for (var i = 0; i < (configApps || []).length; i++) if (configApps[i].key === key) return configApps[i];
+    return null;
+  }
+
+  /* ---------------- shared session (localStorage "qcc_session") ---------------- */
+  // Built from a successful Core checkLogin reply.
+  function makeSession(res, pinHash, deviceId, nowMs, hours, env) {
+    res = res || {};
+    var now = nowMs == null ? Date.now() : nowMs;
+    var h = Number(hours) > 0 ? Number(hours) : 12;
+    return {
+      v: SESSION_VERSION,
+      env: env === 'real' ? 'real' : 'test',
+      id: String(res.id || ''),
+      name: String(res.name || ''),
+      role: String(res.role || ''),
+      jobTitle: String(res.jobTitle || ''),
+      access: Array.isArray(res.access) ? res.access.slice() : [],
+      apps: Array.isArray(res.apps) ? res.apps.slice() : [],
+      sites: Array.isArray(res.sites) ? res.sites.slice() : [],
+      pinHash: String(pinHash || ''),
+      deviceId: String(deviceId || ''),
+      createdAt: now,
+      expiresAt: now + h * 3600 * 1000
+    };
+  }
+
+  // Safe read of the stored text. Returns { ok:true, session } or { ok:false, reason:'none'|'bad'|'expired' }.
+  function readSession(raw, nowMs, expectEnv) {
+    if (raw == null || raw === '') return { ok: false, reason: 'none' };
+    var s;
+    try { s = JSON.parse(raw); } catch (e) { return { ok: false, reason: 'bad' }; }
+    if (!s || typeof s !== 'object') return { ok: false, reason: 'bad' };
+    if (s.v !== SESSION_VERSION) return { ok: false, reason: 'bad' };
+    if (s.env !== 'test' && s.env !== 'real') return { ok: false, reason: 'bad' };
+    // A session made by the other kind of hub (test / real) is not ours to use.
+    if (expectEnv && s.env !== expectEnv) return { ok: false, reason: 'other' };
+    if (!isValidId(s.id) || !/^[0-9a-f]{64}$/.test(String(s.pinHash || '')) || !Array.isArray(s.apps)) return { ok: false, reason: 'bad' };
+    var now = nowMs == null ? Date.now() : nowMs;
+    if (typeof s.expiresAt !== 'number' || !(s.expiresAt > now)) return { ok: false, reason: 'expired' };
+    return { ok: true, session: s };
+  }
+
+  /* ---------------- messages ---------------- */
+  var MESSAGES = {
+    wrong: 'Wrong ID. Try again.',
+    locked: 'Too many tries. Try again in 5 minutes.',
+    inactive: 'This ID is no longer active. Please see your manager.',
+    norole: 'This ID has no role yet. Please see your manager.',
+    short: 'Enter your 5-digit employee ID',
+    offline: 'No internet. Connect and try again.',
+    unreachable: 'Could not reach QCC Core. Try again in a moment.',
+    notset: 'The QCC Core link is not set yet.',
+    badreply: 'Unexpected reply from QCC Core. Try again.',
+    outdated: 'QCC Core has not been updated for the home page yet. Please tell your manager.',
+    expired: 'Your session ended. Enter your ID again.',
+    noapps: 'No apps are set up for you yet. Please see your manager.',
+    nolink: 'This app link is not set up yet.',
+    soon: 'Coming soon',
+    nonenabled: 'Your apps are not open yet. We will tell you when they are ready.'
+  };
+
+  // Text for a failed Core reply (not ok).
+  function failText(res) {
+    res = res || {};
+    if (res.locked || res.reason === 'locked') return MESSAGES.locked;
+    if (res.reason === 'inactive') return res.error || MESSAGES.inactive;
+    if (res.reason === 'norole') return res.error || MESSAGES.norole;
+    return res.error && res.reason !== 'wrong' ? String(res.error) : MESSAGES.wrong;
+  }
+
+  // Does this failed reply count towards the five-tries lock? Only a wrong ID.
+  function countsAsWrong(res) {
+    res = res || {};
+    return !res.ok && !res.locked && res.reason !== 'locked' && res.reason !== 'inactive' && res.reason !== 'norole';
+  }
+
+  function firstName(name) {
+    var n = String(name || '').replace(/\(.*?\)/g, '').trim();
+    return n ? n.split(/\s+/)[0] : '';
+  }
+
+  var api = {
+    ID_LENGTH: ID_LENGTH,
+    SESSION_KEY: SESSION_KEY,
+    SESSION_VERSION: SESSION_VERSION,
+    LOGIN_MAX_FAILS: LOGIN_MAX_FAILS,
+    LOGIN_LOCK_MS: LOGIN_LOCK_MS,
+    MESSAGES: MESSAGES,
+    sha256Hex: sha256Hex,
+    hashPin: hashPin,
+    isValidId: isValidId,
+    isCoreUrlUnset: isCoreUrlUnset,
+    isAppUrlUnset: isAppUrlUnset,
+    visibleApps: visibleApps,
+    appByKey: appByKey,
+    makeSession: makeSession,
+    readSession: readSession,
+    failText: failText,
+    countsAsWrong: countsAsWrong,
+    firstName: firstName
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  return api;
+})();
+
+
+/**
+ * QCC Hub web app (central home page). Plain ES5. Booted by HUB_APP.boot().
+ * No backend of its own: it asks QCC Core (checkLogin) who the person is and which apps they may open,
+ * keeps a small shared session in localStorage ("qcc_session", see README.md) and shows one big button per app.
+ */
+var HUB_APP = (function () {
+  var CONFIG = {
+  "variant": "test",
+  "brand": "[TEST] QCC Apps",
+  "coreApiUrl": "https://script.google.com/macros/s/AKfycbw40aNS1y9o7qXp3eycqBi5_NlTygJFEYAk6A5AFyu8Djc4QnTLv5ipShTlYfKH1od9/exec",
+  "sessionHours": 12,
+  "apps": [
+    {
+      "key": "pos",
+      "label": "POS",
+      "description": "Sell and close the till",
+      "icon": "pos",
+      "url": "https://qccbakedoperations.github.io/pos-test/",
+      "enabled": true
+    },
+    {
+      "key": "kitchen",
+      "label": "Kitchen",
+      "description": "Stock in and stock out",
+      "icon": "kitchen",
+      "url": "https://qccbakedoperations.github.io/kitchen-test/",
+      "enabled": true
+    },
+    {
+      "key": "vouchers",
+      "label": "Vouchers",
+      "description": "Check and mark vouchers",
+      "icon": "vouchers",
+      "url": "https://qccbakedoperations.github.io/voucher-test/",
+      "enabled": true
+    },
+    {
+      "key": "core",
+      "label": "Core staff list",
+      "description": "People, roles and places",
+      "icon": "core",
+      "url": "https://qccbakedoperations.github.io/core-test/",
+      "enabled": true
+    }
+  ]
+};
+  var VARIANT = CONFIG.variant; // 'test' or 'real'
+  var LS_DEVICE_ID = VARIANT === 'real' ? 'qcc_hub_device_id' : 'qcc_hub_test_device_id';
+  var LS_FAILS = VARIANT === 'real' ? 'qcc_hub_login_fails' : 'qcc_hub_test_login_fails';
+  var BRAND = CONFIG.brand;
+
+  var ICONS = {
+    pos: '<svg viewBox="0 0 32 32"><rect x="5" y="4" width="22" height="9" rx="2"/><path d="M8 13v13h16V13"/><path d="M11 18h10M11 22h6"/></svg>',
+    kitchen: '<svg viewBox="0 0 32 32"><path d="M9 20a5 5 0 0 1-1-9.6A6 6 0 0 1 20 8a5 5 0 0 1 4 8.4V20"/><path d="M9 20h14v6H9z"/></svg>',
+    vouchers: '<svg viewBox="0 0 32 32"><path d="M4 10h24v4a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5z"/><path d="M20 10v12" stroke-dasharray="2 3"/></svg>',
+    core: '<svg viewBox="0 0 32 32"><circle cx="12" cy="11" r="4"/><path d="M4 26c0-5 3.5-8 8-8s8 3 8 8"/><circle cx="23" cy="12" r="3"/><path d="M22 18c4 0 6 2.5 6 6"/></svg>',
+    app: '<svg viewBox="0 0 32 32"><rect x="5" y="5" width="9" height="9" rx="2"/><rect x="18" y="5" width="9" height="9" rx="2"/><rect x="5" y="18" width="9" height="9" rx="2"/><rect x="18" y="18" width="9" height="9" rx="2"/></svg>'
+  };
+
+  var state = {
+    pin: '',
+    busy: false,
+    salt: '',
+    session: null,
+    deviceId: '',
+    goKey: '',
+    online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+    expiryTimer: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function escapeAttr(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function escapeHtml(s) { return escapeAttr(s).replace(/'/g, '&#39;'); }
+  function setText(id, t) { var el = $(id); if (el) el.textContent = t || ''; }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  /* ---------- banner ---------- */
+  function setBanner(kind, text) {
+    var b = $('banner');
+    if (!b) return;
+    if (!text) { b.className = 'banner'; b.textContent = ''; return; }
+    b.className = 'banner on ' + kind;
+    b.textContent = text;
+  }
+  function updateOnlineBanner() {
+    if (state.online) { if ($('banner') && /offline|No internet/i.test($('banner').textContent)) setBanner('', ''); }
+    else setBanner('warn', state.session ? 'No internet. Showing the apps from your last login.' : 'No internet. You need internet to log in.');
+  }
+
+  /* ---------- core api ---------- */
+  function coreUrl() { return String(CONFIG.coreApiUrl || '').trim().replace(/\/+$/, ''); }
+  function readJson(res) {
+    return res.text().then(function (t) {
+      try { return JSON.parse(t); } catch (e) { throw new Error('badreply'); }
+    });
+  }
+  function apiGetConfig() {
+    var url = coreUrl();
+    return fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'action=config', { method: 'GET', credentials: 'omit' }).then(readJson);
+  }
+  function apiCheckLogin(pinHash) {
+    return fetch(coreUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'checkLogin', pinHash: pinHash, deviceId: state.deviceId }),
+      credentials: 'omit'
+    }).then(readJson);
+  }
+  function netText(err) {
+    if (err && err.message === 'badreply') return HUB.MESSAGES.badreply;
+    if (!state.online || (typeof navigator !== 'undefined' && navigator.onLine === false)) return HUB.MESSAGES.offline;
+    return HUB.MESSAGES.unreachable;
+  }
+
+  /* ---------- storage ---------- */
+  function loadDevice() {
+    state.deviceId = lsGet(LS_DEVICE_ID) || '';
+    if (!state.deviceId) {
+      state.deviceId = 'hub-' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2);
+      lsSet(LS_DEVICE_ID, state.deviceId);
+    }
+  }
+  function saveSession(s) { state.session = s; lsSet(HUB.SESSION_KEY, JSON.stringify(s)); }
+  function clearSession() { state.session = null; lsDel(HUB.SESSION_KEY); }
+
+  function loginFails() {
+    try { return JSON.parse(lsGet(LS_FAILS) || '{"n":0,"until":0}'); } catch (e) { return { n: 0, until: 0 }; }
+  }
+  function writeFails(rec) { lsSet(LS_FAILS, JSON.stringify(rec)); }
+  function isLocked() {
+    var rec = loginFails();
+    if (rec.until && Date.now() >= rec.until) { writeFails({ n: 0, until: 0 }); return false; }
+    return !!(rec.until && Date.now() < rec.until);
+  }
+  function bumpLock() {
+    var rec = loginFails();
+    rec.n = (rec.n || 0) + 1;
+    if (rec.n >= HUB.LOGIN_MAX_FAILS) { rec.until = Date.now() + HUB.LOGIN_LOCK_MS; rec.n = 0; }
+    writeFails(rec);
+  }
+  function clearLock() { writeFails({ n: 0, until: 0 }); }
+
+  /* ---------- keypad ---------- */
+  function renderPinDots() {
+    var wrap = $('pin-dots');
+    if (!wrap) return;
+    var spans = wrap.querySelectorAll('span');
+    for (var i = 0; i < spans.length; i++) spans[i].className = i < state.pin.length ? 'on' : '';
+  }
+  function pinKey(d) {
+    if (state.busy || state.pin.length >= HUB.ID_LENGTH) return;
+    state.pin += d;
+    setText('e-login', '');
+    renderPinDots();
+    if (state.pin.length === HUB.ID_LENGTH) submitPin();
+  }
+  function pinDel() { if (state.busy) return; state.pin = state.pin.slice(0, -1); setText('e-login', ''); renderPinDots(); }
+  function pinClear() { if (state.busy) return; state.pin = ''; setText('e-login', ''); setText('status-login', ''); renderPinDots(); }
+
+  /* ---------- login ---------- */
+  function submitPin() {
+    var pin = state.pin;
+    state.pin = '';
+    renderPinDots();
+    setText('status-login', '');
+    if (isLocked()) { setText('e-login', HUB.MESSAGES.locked); return; }
+    if (!HUB.isValidId(pin)) { setText('e-login', HUB.MESSAGES.short); return; }
+    if (!state.online) { setText('e-login', HUB.MESSAGES.offline); return; }
+    if (HUB.isCoreUrlUnset(coreUrl())) { setText('e-login', HUB.MESSAGES.notset); return; }
+    state.busy = true;
+    setText('e-login', '');
+    setText('status-login', 'Checking…');
+    var getSalt = state.salt ? Promise.resolve(state.salt) : apiGetConfig().then(function (cfg) {
+      if (!cfg || !cfg.ok || !cfg.pinSalt) throw new Error('badreply');
+      state.salt = cfg.pinSalt;
+      return state.salt;
+    });
+    getSalt.then(function (salt) {
+      var pinHash = HUB.hashPin(pin, salt);
+      return apiCheckLogin(pinHash).then(function (res) {
+        state.busy = false;
+        setText('status-login', '');
+        if (!res || !res.ok) {
+          if (HUB.countsAsWrong(res)) bumpLock();
+          setText('e-login', HUB.failText(res));
+          return;
+        }
+        if (!Array.isArray(res.apps)) { setText('e-login', HUB.MESSAGES.outdated); return; }
+        clearLock();
+        var s = HUB.makeSession(res, pinHash, state.deviceId, Date.now(), CONFIG.sessionHours, VARIANT);
+        saveSession(s);
+        setBanner('', '');
+        showHome(true);
+      });
+    }).catch(function (err) {
+      state.busy = false;
+      state.salt = '';
+      setText('status-login', '');
+      setText('e-login', netText(err));
+    });
+  }
+
+  /* ---------- screens ---------- */
+  function showScreen(name) {
+    var screens = document.querySelectorAll('.screen');
+    for (var i = 0; i < screens.length; i++) screens[i].classList.toggle('on', screens[i].id === 'screen-' + name);
+    renderTopbar('topbar-login', false);
+    renderTopbar('topbar-home', !!state.session);
+  }
+
+  function renderTopbar(id, withLogout) {
+    var el = $(id);
+    if (!el) return;
+    var meta = '<span class="meta"><span class="dot' + (state.online ? '' : ' off') + '"></span>' + (state.online ? 'Online' : 'Offline') + '</span>';
+    var right = withLogout ? '<span class="spacer"></span><button type="button" class="ghost" data-act="logout">Log out</button>' : '';
+    el.innerHTML = '<div class="topbar-main"><span class="brand">' + escapeHtml(BRAND) + '</span>' + meta + right + '</div>';
+  }
+
+  function showLogin(message) {
+    state.pin = '';
+    state.busy = false;
+    renderPinDots();
+    setText('status-login', '');
+    setText('e-login', message || '');
+    showScreen('login');
+  }
+
+  function appButton(a, focus) {
+    var ico = ICONS[a.icon] || ICONS.app;
+    var sub = !a.enabled ? HUB.MESSAGES.soon : (a.linkSet ? a.description : HUB.MESSAGES.nolink);
+    var inner = '<span class="ico">' + ico + '</span><span class="txt"><b>' + escapeHtml(a.label) + '</b><span>' +
+      escapeHtml(sub) + '</span></span>';
+    if (!a.enabled || !a.linkSet) {
+      return '<button type="button" class="app-btn disabled' + (a.enabled ? '' : ' soon') + '" disabled aria-disabled="true" data-app="' + escapeAttr(a.key) + '"' +
+        (a.enabled ? '' : ' data-soon="1"') + '>' + inner + '</button>';
+    }
+    return '<a class="app-btn' + (focus ? ' focus' : '') + '" href="' + escapeAttr(a.url) + '" data-app="' + escapeAttr(a.key) + '">' + inner + '</a>';
+  }
+
+  function renderHome() {
+    var s = state.session;
+    var bar = $('idbar-home');
+    if (bar && s) {
+      bar.innerHTML =
+        '<span class="id-item"><i>Name</i><b>' + escapeHtml(s.name) + '</b></span>' +
+        '<span class="id-item"><i>ID</i><b>' + escapeHtml(s.id) + '</b></span>' +
+        '<span class="id-item"><i>Role</i><b>' + escapeHtml(s.role) + '</b></span>';
+    }
+    var first = s ? HUB.firstName(s.name) : '';
+    setText('home-title', first ? 'Hello, ' + first : 'Your apps');
+    var list = s ? HUB.visibleApps(s.apps, CONFIG.apps) : [];
+    var box = $('apps-list');
+    var empty = $('apps-empty');
+    if (box) box.innerHTML = list.map(function (a) { return appButton(a, a.key === state.goKey); }).join('');
+    if (empty) {
+      empty.hidden = list.length > 0;
+      empty.textContent = list.length ? '' : HUB.MESSAGES.noapps;
+    }
+    var hint = $('home-hint');
+    var usable = list.filter(function (a) { return a.enabled && a.linkSet; }).length;
+    if (hint) {
+      hint.hidden = list.length === 0;
+      hint.textContent = usable
+        ? 'Tap an app to open it. You stay logged in on all QCC apps on this phone until you log out.'
+        : (list.length ? HUB.MESSAGES.nonenabled : '');
+    }
+  }
+
+  function showHome(fresh) {
+    renderHome();
+    showScreen('home');
+    startExpiryTimer();
+    if (fresh && state.goKey) {
+      var list = HUB.visibleApps(state.session.apps, CONFIG.apps);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].key === state.goKey && list[i].enabled && list[i].linkSet) { api.navigate(list[i].url); return; }
+      }
+    }
+  }
+
+  function doLogout(message) {
+    clearSession();
+    state.pin = '';
+    stopExpiryTimer();
+    setBanner('', '');
+    updateOnlineBanner();
+    showLogin(message || '');
+  }
+
+  /* ---------- expiry ---------- */
+  function checkExpiry() {
+    if (!state.session) return;
+    var r = HUB.readSession(JSON.stringify(state.session), Date.now(), VARIANT);
+    if (!r.ok) doLogout(HUB.MESSAGES.expired);
+  }
+  function startExpiryTimer() {
+    stopExpiryTimer();
+    state.expiryTimer = setInterval(checkExpiry, 30000);
+  }
+  function stopExpiryTimer() { if (state.expiryTimer) { clearInterval(state.expiryTimer); state.expiryTimer = null; } }
+
+  /* ---------- stored session: use it now, re-check with Core in the background ---------- */
+  function refreshFromCore() {
+    var s = state.session;
+    if (!s || !state.online || HUB.isCoreUrlUnset(coreUrl())) return Promise.resolve();
+    return apiCheckLogin(s.pinHash).then(function (res) {
+      if (!state.session || state.session.pinHash !== s.pinHash) return;
+      if (res && res.ok && Array.isArray(res.apps)) {
+        var n = HUB.makeSession(res, s.pinHash, s.deviceId || state.deviceId, s.createdAt, CONFIG.sessionHours, VARIANT);
+        n.expiresAt = s.expiresAt;
+        saveSession(n);
+        renderHome();
+        setBanner('', '');
+        updateOnlineBanner();
+        return;
+      }
+      if (res && !res.ok && (res.reason === 'inactive' || res.reason === 'norole' || HUB.countsAsWrong(res))) {
+        doLogout(res.reason === 'inactive' || res.reason === 'norole' ? HUB.failText(res) : HUB.MESSAGES.expired);
+      }
+    }).catch(function () {
+      if (state.session) setBanner('warn', 'Could not reach QCC Core. Showing the apps from your last login.');
+    });
+  }
+
+  function restoreSession() {
+    var raw = lsGet(HUB.SESSION_KEY);
+    var r = HUB.readSession(raw, Date.now(), VARIANT);
+    if (r.ok) {
+      state.session = r.session;
+      showHome(false);
+      updateOnlineBanner();
+      refreshFromCore();
+      return;
+    }
+    if (r.reason === 'bad' || r.reason === 'expired') lsDel(HUB.SESSION_KEY);
+    showLogin(r.reason === 'expired' ? HUB.MESSAGES.expired : '');
+    updateOnlineBanner();
+  }
+
+  /* ---------- events ---------- */
+  function onClick(ev) {
+    var t = ev.target;
+    while (t && t !== document && !(t.getAttribute && t.getAttribute('data-act'))) t = t.parentNode;
+    if (!t || t === document) return;
+    var act = t.getAttribute('data-act');
+    if (act === 'pin') { pinKey(t.getAttribute('data-k')); return; }
+    if (act === 'pin-del') { pinDel(); return; }
+    if (act === 'pin-clear') { pinClear(); return; }
+    if (act === 'logout') { doLogout(''); return; }
+  }
+
+  function onKey(ev) {
+    var login = $('screen-login');
+    if (!login || !login.classList.contains('on')) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (/^[0-9]$/.test(ev.key)) { pinKey(ev.key); ev.preventDefault(); }
+    else if (ev.key === 'Backspace') { pinDel(); ev.preventDefault(); }
+    else if (ev.key === 'Escape') { pinClear(); }
+  }
+
+  // Another tab (or another QCC app) logged out or in: follow it.
+  function onStorage(ev) {
+    if (ev.key !== HUB.SESSION_KEY && ev.key !== null) return;
+    var r = HUB.readSession(lsGet(HUB.SESSION_KEY), Date.now(), VARIANT);
+    if (!r.ok && state.session) { state.session = null; stopExpiryTimer(); showLogin(''); }
+    else if (r.ok && (!state.session || state.session.pinHash !== r.session.pinHash)) { state.session = r.session; showHome(false); }
+  }
+
+  function boot() {
+    loadDevice();
+    try {
+      var q = new URLSearchParams(window.location.search);
+      state.goKey = String(q.get('go') || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 30);
+    } catch (e) { state.goKey = ''; }
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('online', function () { state.online = true; renderTopbar('topbar-login', false); renderTopbar('topbar-home', !!state.session); setBanner('', ''); if (state.session) refreshFromCore(); });
+    window.addEventListener('offline', function () { state.online = false; renderTopbar('topbar-login', false); renderTopbar('topbar-home', !!state.session); updateOnlineBanner(); });
+    if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+      try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e2) {}
+    }
+    renderPinDots();
+    restoreSession();
+  }
+
+  var api = {
+    boot: boot,
+    config: CONFIG,
+    // Tests replace this to see where an app link would go.
+    navigate: function (url) { window.location.href = url; }
+  };
+  return api;
+})();
+
+
+HUB_APP.boot();
+</script>
+</body>
+</html>
