@@ -159,7 +159,7 @@ body.is-test .id-item i { color: #9a3412; }
       <div class="menu-wrap">
         <h1 id="home-title">Your apps</h1>
         <p class="hint" id="home-hint">Tap an app to open it. You stay logged in on all QCC apps on this phone until you log out.</p>
-        <div class="etext" id="e-home"></div>
+        <div class="etext" id="e-home" role="alert"></div>
         <div class="apps" id="apps-list"></div>
         <p class="empty" id="apps-empty" hidden></p>
         <div class="actions">
@@ -351,6 +351,35 @@ var HUB = (function () {
     return { ok: true, session: s };
   }
 
+  /* ---------------- ?next=<app> (set by Core / Vouchers when they send someone here to log in) ---------------- */
+  // Only these app keys are ever accepted. The link to open always comes from the config, never from the address.
+  var NEXT_KEYS = ['core', 'vouchers', 'pos', 'kitchen'];
+  var APP_NAMES = { core: 'Core', vouchers: 'Vouchers', pos: 'POS', kitchen: 'Kitchen' };
+  var WHY_KEYS = ['ended', 'inactive', 'norole', 'pinreset'];
+  function cleanNext(v) {
+    var k = String(v == null ? '' : v);
+    return NEXT_KEYS.indexOf(k) >= 0 ? k : '';
+  }
+  // search = "?next=core&why=ended" -> { next, why, noaccess } with only whitelisted values ('' when absent or not allowed).
+  // "go" is the older name of "next" and still works.
+  function parseEntry(search) {
+    var out = { next: '', why: '', noaccess: '' };
+    var q = String(search == null ? '' : search).replace(/^\?/, '');
+    if (!q) return out;
+    q.split('&').forEach(function (pair) {
+      var i = pair.indexOf('=');
+      var k = i < 0 ? pair : pair.slice(0, i);
+      var v = i < 0 ? '' : pair.slice(i + 1);
+      try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { v = ''; }
+      if ((k === 'next' || k === 'go') && !out.next) out.next = cleanNext(v);
+      else if (k === 'noaccess') out.noaccess = cleanNext(v);
+      else if (k === 'why') out.why = WHY_KEYS.indexOf(v) >= 0 ? v : '';
+    });
+    return out;
+  }
+  function noAccessText(key) { return "You don't have access to " + (APP_NAMES[key] || 'that app') + '.'; }
+  function notOpenText(key) { return (APP_NAMES[key] || 'That app') + ' is not open yet.'; }
+
   /* ---------------- messages ---------------- */
   var MESSAGES = {
     wrong: 'Wrong ID or PIN. Try again.',
@@ -373,7 +402,9 @@ var HUB = (function () {
     notset: 'The QCC Core link is not set yet.',
     badreply: 'Unexpected reply from QCC Core. Try again.',
     outdated: 'QCC Core has not been updated for the home page yet. Please tell your manager.',
-    expired: 'Your login ended. Log in again.',
+    expired: 'Your login ended. Please log in again.',
+    pinreset: 'Your PIN was reset to 000000. Log in and pick a new PIN.',
+    cantopen: 'Could not open that app. Tap it to try again.',
     noapps: 'No apps are set up for you yet. Please see your manager.',
     nolink: 'This app link is not set up yet.',
     soon: 'Coming soon',
@@ -394,6 +425,14 @@ var HUB = (function () {
     res = res || {};
     return !res.ok && !res.locked && res.reason !== 'locked' && res.reason !== 'inactive' && res.reason !== 'norole' &&
       res.reason !== 'mustchange' && res.reason !== 'newpin' && res.reason !== 'expired';
+  }
+
+  // Message for a ?why= value (why the app sent the person back here).
+  function whyText(why) {
+    if (why === 'inactive') return MESSAGES.inactive;
+    if (why === 'norole') return MESSAGES.norole;
+    if (why === 'pinreset') return MESSAGES.pinreset;
+    return why ? MESSAGES.expired : '';
   }
 
   function firstName(name) {
@@ -424,7 +463,14 @@ var HUB = (function () {
     readSession: readSession,
     failText: failText,
     countsAsWrong: countsAsWrong,
-    firstName: firstName
+    firstName: firstName,
+    NEXT_KEYS: NEXT_KEYS,
+    APP_NAMES: APP_NAMES,
+    cleanNext: cleanNext,
+    parseEntry: parseEntry,
+    noAccessText: noAccessText,
+    notOpenText: notOpenText,
+    whyText: whyText
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -442,6 +488,7 @@ var HUB = (function () {
 var HUB_APP = (function () {
   var CONFIG = {
   "variant": "test",
+  "hubUrl": "https://qccbakedoperations.github.io/hub-test/",
   "brand": "[TEST] QCC Apps",
   "coreApiUrl": "https://script.google.com/macros/s/AKfycbw40aNS1y9o7qXp3eycqBi5_NlTygJFEYAk6A5AFyu8Djc4QnTLv5ipShTlYfKH1od9/exec",
   "sessionHours": 12,
@@ -502,7 +549,11 @@ var HUB_APP = (function () {
     busy: false,
     session: null,
     deviceId: '',
-    goKey: '',
+    nextKey: '',    // app to open after login (from ?next=)
+    why: '',        // why an app sent the person back here (from ?why=)
+    focusKey: '',   // app that ?next= pointed at (highlighted on the home screen)
+    noaccess: '',   // app key from ?noaccess= (an app turned this person away)
+    notice: '',     // short red note on the home screen ("You don't have access to Core.")
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
     expiryTimer: null
   };
@@ -739,11 +790,12 @@ var HUB_APP = (function () {
         '<span class="id-item"><i>Role</i><b>' + escapeHtml(s.role) + '</b></span>';
     }
     var first = s && !s.shared ? HUB.firstName(s.name) : '';
+    setText('e-home', s ? state.notice : '');
     setText('home-title', s && s.shared ? ('Shared ID: ' + s.name) : (first ? 'Hello, ' + first : 'Your apps'));
     var list = s ? HUB.visibleApps(s.apps, CONFIG.apps) : [];
     var box = $('apps-list');
     var empty = $('apps-empty');
-    if (box) box.innerHTML = list.map(function (a) { return appButton(a, a.key === state.goKey); }).join('');
+    if (box) box.innerHTML = list.map(function (a) { return appButton(a, a.key === state.focusKey); }).join('');
     if (empty) {
       empty.hidden = list.length > 0;
       empty.textContent = list.length ? '' : HUB.MESSAGES.noapps;
@@ -764,16 +816,13 @@ var HUB_APP = (function () {
     renderHome();
     showScreen('home');
     startExpiryTimer();
-    if (fresh && state.goKey) {
-      var list = HUB.visibleApps(state.session.apps, CONFIG.apps);
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].key === state.goKey && list[i].enabled && list[i].linkSet) { api.navigate(list[i].url); return; }
-      }
-    }
+    if (fresh && state.nextKey) goToNext(true);
   }
 
   function doLogout(message) {
     clearSession();
+    state.notice = '';
+    setText('e-home', '');
     state.pin = '';
     stopExpiryTimer();
     setBanner('', '');
@@ -794,26 +843,90 @@ var HUB_APP = (function () {
   function stopExpiryTimer() { if (state.expiryTimer) { clearInterval(state.expiryTimer); state.expiryTimer = null; } }
 
   /* ---------- stored session: use it now, re-check with Core in the background ---------- */
+  // Core says the stored login is still good: keep our copy (same token and expiry) with Core's fresh role and apps.
+  function applyFreshSession(s, res) {
+    var n = HUB.makeSession(res, s.deviceId || state.deviceId, s.createdAt, CONFIG.sessionHours, VARIANT);
+    n.token = s.token;
+    n.deviceId = s.deviceId;
+    n.expiresAt = s.expiresAt;
+    saveSession(n);
+  }
+  function isEndedReply(res) {
+    return !!(res && !res.ok && (res.reason === 'inactive' || res.reason === 'norole' || res.reason === 'expired' || HUB.countsAsWrong(res)));
+  }
+  function endedMessage(res) {
+    return res.reason === 'inactive' || res.reason === 'norole' ? HUB.failText(res) : HUB.MESSAGES.expired;
+  }
+
   function refreshFromCore() {
     var s = state.session;
     if (!s || !state.online || HUB.isCoreUrlUnset(coreUrl())) return Promise.resolve();
     return apiCheckSession(s).then(function (res) {
       if (!state.session || state.session.token !== s.token) return;
       if (res && res.ok && Array.isArray(res.apps)) {
-        var n = HUB.makeSession(res, s.deviceId || state.deviceId, s.createdAt, CONFIG.sessionHours, VARIANT);
-        n.token = s.token;
-        n.deviceId = s.deviceId;
-        n.expiresAt = s.expiresAt;
-        saveSession(n);
+        applyFreshSession(s, res);
         renderHome();
         setBanner('', '');
         updateOnlineBanner();
         return;
       }
-      if (res && !res.ok && (res.reason === 'inactive' || res.reason === 'norole' || res.reason === 'expired' || HUB.countsAsWrong(res))) {
-        doLogout(res.reason === 'inactive' || res.reason === 'norole' ? HUB.failText(res) : HUB.MESSAGES.expired);
-      }
+      if (isEndedReply(res)) doLogout(endedMessage(res));
     }).catch(function () {
+      if (state.session) setBanner('warn', 'Could not reach QCC Core. Showing the apps from your last login.');
+    });
+  }
+
+  /* ---------- ?next=<app>: Core / Vouchers sent the person here to log in; go back to that app ---------- */
+  var HOP_KEY = 'qcc_hub_hop';
+  function hopRecently(key) {
+    try {
+      var h = JSON.parse(sessionStorage.getItem(HOP_KEY) || 'null');
+      return !!(h && h.key === key && Date.now() - h.t < 15000);
+    } catch (e) { return false; }
+  }
+  function noteHop(key) { try { sessionStorage.setItem(HOP_KEY, JSON.stringify({ key: key, t: Date.now() })); } catch (e) {} }
+
+  // Opens state.nextKey when this person may use it. Otherwise stays here with a short red note. Only tries once.
+  function goToNext(fromLogin) {
+    var key = state.nextKey;
+    state.nextKey = '';
+    state.focusKey = key;
+    if (!key || !state.session) return false;
+    var list = HUB.visibleApps(state.session.apps, CONFIG.apps);
+    var found = null;
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) found = list[i];
+    if (!found) { state.notice = HUB.noAccessText(key); renderHome(); return false; }
+    if (!found.enabled) { state.notice = HUB.notOpenText(key); renderHome(); return false; }
+    if (!found.linkSet) { state.notice = HUB.MESSAGES.nolink; renderHome(); return false; }
+    // Loop guard (only for an old login being followed): if we sent this tab to that app a moment ago and it came
+    // straight back, stop here instead of going round again. A login typed just now is always followed.
+    if (!fromLogin && hopRecently(key)) { state.notice = HUB.MESSAGES.cantopen; renderHome(); return false; }
+    noteHop(key);
+    api.navigate(found.url);
+    return true;
+  }
+
+  // Already logged in and an app sent us here: confirm the login with Core first, then go straight to the app.
+  function verifyThenGo() {
+    var s = state.session;
+    showHome(false);
+    if (!state.online || HUB.isCoreUrlUnset(coreUrl())) { updateOnlineBanner(); return; }
+    setBanner('info', 'Opening ' + (HUB.APP_NAMES[state.nextKey] || 'your app') + '…');
+    apiCheckSession(s).then(function (res) {
+      if (!state.session || state.session.token !== s.token) return;
+      if (res && res.ok && Array.isArray(res.apps)) {
+        applyFreshSession(s, res);
+        setBanner('', '');
+        updateOnlineBanner();
+        if (!goToNext()) renderHome();
+        return;
+      }
+      setBanner('', '');
+      if (isEndedReply(res)) { doLogout(endedMessage(res)); return; }
+      state.nextKey = '';
+      updateOnlineBanner();
+    }).catch(function () {
+      state.nextKey = '';
       if (state.session) setBanner('warn', 'Could not reach QCC Core. Showing the apps from your last login.');
     });
   }
@@ -823,13 +936,20 @@ var HUB_APP = (function () {
     var r = HUB.readSession(raw, Date.now(), VARIANT);
     if (r.ok) {
       state.session = r.session;
+      if (state.noaccess) state.notice = HUB.noAccessText(state.noaccess);
+      // An app sent us here (but not because the login ended): check with Core, then go straight to it.
+      if (state.nextKey && !state.why && !state.noaccess) { verifyThenGo(); return; }
       showHome(false);
       updateOnlineBanner();
       refreshFromCore();
       return;
     }
     if (r.reason === 'bad' || r.reason === 'expired' || r.reason === 'old') lsDel(HUB.SESSION_KEY);
-    showLogin(r.reason === 'expired' ? HUB.MESSAGES.expired : (r.reason === 'old' ? HUB.MESSAGES.oldSession : ''));
+    var msg = '';
+    if (state.why) msg = HUB.whyText(state.why);
+    else if (r.reason === 'expired') msg = HUB.MESSAGES.expired;
+    else if (r.reason === 'old') msg = HUB.MESSAGES.oldSession;
+    showLogin(msg);
     updateOnlineBanner();
   }
 
@@ -867,9 +987,15 @@ var HUB_APP = (function () {
   function boot() {
     loadDevice();
     try {
-      var q = new URLSearchParams(window.location.search);
-      state.goKey = String(q.get('go') || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 30);
-    } catch (e) { state.goKey = ''; }
+      var entry = HUB.parseEntry(window.location.search);
+      state.nextKey = entry.next;
+      state.why = entry.why;
+      state.noaccess = entry.noaccess;
+      // Tidy the address so the back button and a reload do not repeat it.
+      if ((entry.next || entry.why || entry.noaccess || window.location.search) && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch (e) { state.nextKey = ''; state.why = ''; state.noaccess = ''; }
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
     window.addEventListener('storage', onStorage);
