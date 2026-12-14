@@ -79,6 +79,11 @@ button:disabled { opacity: .45; cursor: default; }
 .pin-dots { display: flex; justify-content: center; gap: 12px; margin: 16px 0; }
 .pin-dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #94a3b8; background: transparent; }
 .pin-dots span.on { background: var(--header); border-color: var(--header); }
+.pin-dots[data-step="pin"], .pin-dots[data-step="new"], .pin-dots[data-step="new2"] { gap: 10px; }
+.login-who { text-align: center; font-weight: 800; margin: 4px 0 0; color: var(--header); }
+.login-who[hidden], #btn-login-back[hidden] { display: none !important; }
+.login-foot { display: flex; justify-content: center; margin-top: 12px; }
+.linkish { background: none; border: 0; color: var(--header); font-weight: 700; font-size: 14px; padding: 8px; cursor: pointer; text-decoration: underline; }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 360px; margin: 10px auto 0; }
 .keypad button { min-height: 68px; font-size: 24px; background: #f1f5f9; color: var(--ink); }
 .keypad button:active { background: #dbe4ee; }
@@ -122,6 +127,7 @@ body.is-test .id-item i { color: #9a3412; }
         <div class="logo" aria-hidden="true">QCC</div>
         <h1 id="login-title">QCC Apps</h1>
         <p class="hint" id="login-prompt" style="text-align:center;margin-top:0">Enter your 5-digit employee ID</p>
+        <p class="login-who" id="login-who" hidden></p>
         <div class="pin-dots" id="pin-dots" aria-label="Employee ID">
           <span></span><span></span><span></span><span></span><span></span>
         </div>
@@ -141,6 +147,7 @@ body.is-test .id-item i { color: #9a3412; }
           <button type="button" data-act="pin" data-k="0">0</button>
           <button type="button" data-act="pin-del">&larr;</button>
         </div>
+        <div class="login-foot"><button type="button" class="linkish" data-act="login-back" id="btn-login-back" hidden>Use different ID</button></div>
       </div>
     </div>
   </section>
@@ -173,7 +180,10 @@ body.is-test .id-item i { color: #9a3412; }
 var HUB = (function () {
   var ID_LENGTH = 5;
   var SESSION_KEY = 'qcc_session';
-  var SESSION_VERSION = 1;
+  var SESSION_VERSION = 2; // v2: Core login token, no PIN hash (v1 sessions count as logged out)
+  var PIN_LENGTH = 6;
+  var DEFAULT_PIN = '000000';
+  var TOKEN_RE = /^\d{5}\.\d{10,16}\.[0-9a-f]{8,32}\.[0-9a-f]{64}$/;
   var LOGIN_MAX_FAILS = 5;
   var LOGIN_LOCK_MS = 5 * 60 * 1000;
   var URL_PLACEHOLDER = '__CORE_API_URL__';
@@ -252,6 +262,17 @@ var HUB = (function () {
   }
 
   function isValidId(pin) { return /^\d{5}$/.test(String(pin == null ? '' : pin)); }
+  function isValidPin(pin) { return /^\d{6}$/.test(String(pin == null ? '' : pin)); }
+  function isToken(t) { return TOKEN_RE.test(String(t == null ? '' : t)); }
+
+  // Same rules as Core: 6 digits, not 000000, typed the same twice (when a second copy is given).
+  function checkNewPin(pin, again) {
+    var p = String(pin == null ? '' : pin);
+    if (!isValidPin(p)) return { ok: false, error: MESSAGES.pinDigits };
+    if (p === DEFAULT_PIN) return { ok: false, error: MESSAGES.pinZero };
+    if (again != null && String(again) !== p) return { ok: false, error: MESSAGES.pinMismatch };
+    return { ok: true };
+  }
 
   /* ---------------- core url and app links ---------------- */
   function isCoreUrlUnset(url) {
@@ -284,11 +305,14 @@ var HUB = (function () {
   }
 
   /* ---------------- shared session (localStorage "qcc_session") ---------------- */
-  // Built from a successful Core checkLogin reply.
-  function makeSession(res, pinHash, deviceId, nowMs, hours, env) {
+  // Built from a successful Core checkLogin / changePin / checkSession reply (which carries token, deviceId, expiresAt).
+  // The session never holds the PIN or any PIN hash.
+  function makeSession(res, deviceId, nowMs, hours, env) {
     res = res || {};
     var now = nowMs == null ? Date.now() : nowMs;
     var h = Number(hours) > 0 ? Number(hours) : 12;
+    var exp = now + h * 3600 * 1000;
+    if (Number(res.expiresAt) > now && Number(res.expiresAt) < exp) exp = Number(res.expiresAt);
     return {
       v: SESSION_VERSION,
       env: env === 'real' ? 'real' : 'test',
@@ -300,10 +324,10 @@ var HUB = (function () {
       apps: Array.isArray(res.apps) ? res.apps.slice() : [],
       sites: Array.isArray(res.sites) ? res.sites.slice() : [],
       shared: !!res.shared,
-      pinHash: String(pinHash || ''),
-      deviceId: String(deviceId || ''),
+      token: String(res.token || ''),
+      deviceId: String(res.deviceId || deviceId || ''),
       createdAt: now,
-      expiresAt: now + h * 3600 * 1000
+      expiresAt: exp
     };
   }
 
@@ -313,11 +337,13 @@ var HUB = (function () {
     var s;
     try { s = JSON.parse(raw); } catch (e) { return { ok: false, reason: 'bad' }; }
     if (!s || typeof s !== 'object') return { ok: false, reason: 'bad' };
+    if (s.v === 1) return { ok: false, reason: 'old' }; // before PINs: log in again
     if (s.v !== SESSION_VERSION) return { ok: false, reason: 'bad' };
     if (s.env !== 'test' && s.env !== 'real') return { ok: false, reason: 'bad' };
     // A session made by the other kind of hub (test / real) is not ours to use.
     if (expectEnv && s.env !== expectEnv) return { ok: false, reason: 'other' };
-    if (!isValidId(s.id) || !/^[0-9a-f]{64}$/.test(String(s.pinHash || '')) || !Array.isArray(s.apps)) return { ok: false, reason: 'bad' };
+    if (!isValidId(s.id) || !isToken(s.token) || !s.deviceId || !Array.isArray(s.apps)) return { ok: false, reason: 'bad' };
+    if (s.pinHash !== undefined) return { ok: false, reason: 'bad' };
     var now = nowMs == null ? Date.now() : nowMs;
     if (typeof s.expiresAt !== 'number' || !(s.expiresAt > now)) return { ok: false, reason: 'expired' };
     // An older session that has no "shared" field is a personal ID.
@@ -327,17 +353,27 @@ var HUB = (function () {
 
   /* ---------------- messages ---------------- */
   var MESSAGES = {
-    wrong: 'Wrong ID. Try again.',
+    wrong: 'Wrong ID or PIN. Try again.',
     locked: 'Too many tries. Try again in 5 minutes.',
     inactive: 'This ID is no longer active. Please see your manager.',
     norole: 'This ID has no role yet. Please see your manager.',
     short: 'Enter your 5-digit employee ID',
+    shortPin: 'Enter your 6-digit PIN',
+    promptId: 'Enter your 5-digit employee ID',
+    promptPin: 'Enter your 6-digit PIN',
+    promptNew: 'Default PIN detected. Please enter a new 6-digit PIN.',
+    promptNew2: 'Enter the new PIN again',
+    pinDigits: 'PIN must be 6 digits.',
+    pinZero: 'Pick a PIN other than 000000.',
+    pinMismatch: 'PINs do not match. Try again.',
+    pinSaved: 'PIN saved.',
+    oldSession: 'QCC login now uses a PIN. Log in again with your ID and PIN.',
     offline: 'No internet. Connect and try again.',
     unreachable: 'Could not reach QCC Core. Try again in a moment.',
     notset: 'The QCC Core link is not set yet.',
     badreply: 'Unexpected reply from QCC Core. Try again.',
     outdated: 'QCC Core has not been updated for the home page yet. Please tell your manager.',
-    expired: 'Your session ended. Enter your ID again.',
+    expired: 'Your login ended. Log in again.',
     noapps: 'No apps are set up for you yet. Please see your manager.',
     nolink: 'This app link is not set up yet.',
     soon: 'Coming soon',
@@ -353,10 +389,11 @@ var HUB = (function () {
     return res.error && res.reason !== 'wrong' ? String(res.error) : MESSAGES.wrong;
   }
 
-  // Does this failed reply count towards the five-tries lock? Only a wrong ID.
+  // Does this failed reply count towards the five-tries lock? Only a wrong ID or PIN.
   function countsAsWrong(res) {
     res = res || {};
-    return !res.ok && !res.locked && res.reason !== 'locked' && res.reason !== 'inactive' && res.reason !== 'norole';
+    return !res.ok && !res.locked && res.reason !== 'locked' && res.reason !== 'inactive' && res.reason !== 'norole' &&
+      res.reason !== 'mustchange' && res.reason !== 'newpin' && res.reason !== 'expired';
   }
 
   function firstName(name) {
@@ -368,6 +405,11 @@ var HUB = (function () {
     ID_LENGTH: ID_LENGTH,
     SESSION_KEY: SESSION_KEY,
     SESSION_VERSION: SESSION_VERSION,
+    PIN_LENGTH: PIN_LENGTH,
+    DEFAULT_PIN: DEFAULT_PIN,
+    isValidPin: isValidPin,
+    isToken: isToken,
+    checkNewPin: checkNewPin,
     LOGIN_MAX_FAILS: LOGIN_MAX_FAILS,
     LOGIN_LOCK_MS: LOGIN_LOCK_MS,
     MESSAGES: MESSAGES,
@@ -394,7 +436,7 @@ var HUB = (function () {
 
 /**
  * QCC Hub web app (central home page). Plain ES5. Booted by HUB_APP.boot().
- * No backend of its own: it asks QCC Core (checkLogin) who the person is and which apps they may open,
+ * No backend of its own: it asks QCC Core (checkLogin with ID + PIN) who the person is and which apps they may open,
  * keeps a small shared session in localStorage ("qcc_session", see README.md) and shows one big button per app.
  */
 var HUB_APP = (function () {
@@ -453,8 +495,11 @@ var HUB_APP = (function () {
 
   var state = {
     pin: '',
+    step: 'id',     // 'id' -> 'pin' -> ('new' -> 'new2' when the PIN is still 000000)
+    loginId: '',
+    loginPin: '',
+    newPin: '',
     busy: false,
-    salt: '',
     session: null,
     deviceId: '',
     goKey: '',
@@ -492,18 +537,19 @@ var HUB_APP = (function () {
       try { return JSON.parse(t); } catch (e) { throw new Error('badreply'); }
     });
   }
-  function apiGetConfig() {
-    var url = coreUrl();
-    return fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'action=config', { method: 'GET', credentials: 'omit' }).then(readJson);
-  }
-  function apiCheckLogin(pinHash) {
+  function corePost(body) {
     return fetch(coreUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'checkLogin', pinHash: pinHash, deviceId: state.deviceId }),
+      body: JSON.stringify(body),
       credentials: 'omit'
     }).then(readJson);
   }
+  function apiCheckLogin(id, pin) { return corePost({ action: 'checkLogin', id: id, pin: pin, deviceId: state.deviceId }); }
+  function apiChangePin(id, pin, newPin, newPin2) {
+    return corePost({ action: 'changePin', id: id, pin: pin, newPin: newPin, newPin2: newPin2, deviceId: state.deviceId });
+  }
+  function apiCheckSession(s) { return corePost({ action: 'checkSession', token: s.token, deviceId: s.deviceId }); }
   function netText(err) {
     if (err && err.message === 'badreply') return HUB.MESSAGES.badreply;
     if (!state.online || (typeof navigator !== 'undefined' && navigator.onLine === false)) return HUB.MESSAGES.offline;
@@ -538,62 +584,111 @@ var HUB_APP = (function () {
   }
   function clearLock() { writeFails({ n: 0, until: 0 }); }
 
-  /* ---------- keypad ---------- */
+  /* ---------- keypad: ID (5) then PIN (6); "pick your own PIN" (6 + 6 again) when it is still 000000 ---------- */
+  function stepLength() { return state.step === 'id' ? HUB.ID_LENGTH : HUB.PIN_LENGTH; }
   function renderPinDots() {
     var wrap = $('pin-dots');
     if (!wrap) return;
+    var n = stepLength();
     var spans = wrap.querySelectorAll('span');
+    if (spans.length !== n) {
+      var h = '';
+      for (var k = 0; k < n; k++) h += '<span></span>';
+      wrap.innerHTML = h;
+      spans = wrap.querySelectorAll('span');
+    }
+    wrap.setAttribute('data-step', state.step);
+    wrap.setAttribute('aria-label', state.step === 'id' ? 'Employee ID' : 'PIN');
     for (var i = 0; i < spans.length; i++) spans[i].className = i < state.pin.length ? 'on' : '';
+    var prompts = { id: HUB.MESSAGES.promptId, pin: HUB.MESSAGES.promptPin, 'new': HUB.MESSAGES.promptNew, new2: HUB.MESSAGES.promptNew2 };
+    setText('login-prompt', prompts[state.step] || prompts.id);
+    var who = $('login-who');
+    if (who) { who.hidden = state.step === 'id'; who.textContent = state.step === 'id' ? '' : 'ID ' + state.loginId; }
+    var back = $('btn-login-back');
+    if (back) back.hidden = state.step === 'id';
+  }
+  function setStep(step, keepError) {
+    state.step = step;
+    state.pin = '';
+    if (step === 'id') { state.loginId = ''; state.loginPin = ''; state.newPin = ''; }
+    if (!keepError) setText('e-login', '');
+    renderPinDots();
   }
   function pinKey(d) {
-    if (state.busy || state.pin.length >= HUB.ID_LENGTH) return;
+    if (state.busy || state.pin.length >= stepLength()) return;
     state.pin += d;
     setText('e-login', '');
     renderPinDots();
-    if (state.pin.length === HUB.ID_LENGTH) submitPin();
+    if (state.pin.length === stepLength()) submitPin();
   }
   function pinDel() { if (state.busy) return; state.pin = state.pin.slice(0, -1); setText('e-login', ''); renderPinDots(); }
   function pinClear() { if (state.busy) return; state.pin = ''; setText('e-login', ''); setText('status-login', ''); renderPinDots(); }
+  function pinEnter() {
+    if (state.busy) return;
+    if (state.pin.length === stepLength()) submitPin();
+    else if (state.pin.length) setText('e-login', state.step === 'id' ? HUB.MESSAGES.short : HUB.MESSAGES.shortPin);
+  }
 
   /* ---------- login ---------- */
   function submitPin() {
-    var pin = state.pin;
+    var typed = state.pin;
+    setText('status-login', '');
+    if (state.step === 'id') {
+      if (!HUB.isValidId(typed)) { state.pin = ''; renderPinDots(); setText('e-login', HUB.MESSAGES.short); return; }
+      if (isLocked()) { state.pin = ''; renderPinDots(); setText('e-login', HUB.MESSAGES.locked); return; }
+      state.loginId = typed;
+      setStep('pin');
+      return;
+    }
+    if (state.step === 'new') {
+      var chk = HUB.checkNewPin(typed);
+      if (!chk.ok) { state.pin = ''; renderPinDots(); setText('e-login', chk.error); return; }
+      state.newPin = typed;
+      setStep('new2');
+      return;
+    }
+    if (state.step === 'new2') {
+      if (typed !== state.newPin) { state.newPin = ''; setStep('new', true); setText('e-login', HUB.MESSAGES.pinMismatch); return; }
+      send(function () { return apiChangePin(state.loginId, state.loginPin, state.newPin, typed); });
+      return;
+    }
+    if (!HUB.isValidPin(typed)) { state.pin = ''; renderPinDots(); setText('e-login', HUB.MESSAGES.shortPin); return; }
+    state.loginPin = typed;
+    send(function () { return apiCheckLogin(state.loginId, typed); });
+  }
+
+  function send(call) {
     state.pin = '';
     renderPinDots();
-    setText('status-login', '');
-    if (isLocked()) { setText('e-login', HUB.MESSAGES.locked); return; }
-    if (!HUB.isValidId(pin)) { setText('e-login', HUB.MESSAGES.short); return; }
+    if (isLocked()) { setStep('id', true); setText('e-login', HUB.MESSAGES.locked); return; }
     if (!state.online) { setText('e-login', HUB.MESSAGES.offline); return; }
     if (HUB.isCoreUrlUnset(coreUrl())) { setText('e-login', HUB.MESSAGES.notset); return; }
     state.busy = true;
     setText('e-login', '');
     setText('status-login', 'Checking…');
-    var getSalt = state.salt ? Promise.resolve(state.salt) : apiGetConfig().then(function (cfg) {
-      if (!cfg || !cfg.ok || !cfg.pinSalt) throw new Error('badreply');
-      state.salt = cfg.pinSalt;
-      return state.salt;
-    });
-    getSalt.then(function (salt) {
-      var pinHash = HUB.hashPin(pin, salt);
-      return apiCheckLogin(pinHash).then(function (res) {
-        state.busy = false;
-        setText('status-login', '');
-        if (!res || !res.ok) {
-          if (HUB.countsAsWrong(res)) bumpLock();
-          setText('e-login', HUB.failText(res));
-          return;
-        }
-        if (!Array.isArray(res.apps)) { setText('e-login', HUB.MESSAGES.outdated); return; }
-        clearLock();
-        var s = HUB.makeSession(res, pinHash, state.deviceId, Date.now(), CONFIG.sessionHours, VARIANT);
-        saveSession(s);
-        setBanner('', '');
-        showHome(true);
-      });
+    call().then(function (res) {
+      state.busy = false;
+      setText('status-login', '');
+      if (res && res.reason === 'mustchange') { setStep('new'); return; }
+      if (res && res.reason === 'newpin') { state.newPin = ''; setStep('new', true); setText('e-login', res.error || HUB.MESSAGES.pinDigits); return; }
+      if (!res || !res.ok) {
+        if (HUB.countsAsWrong(res)) bumpLock();
+        setStep('id', true); // unknown ID and wrong PIN look the same, so start again from the ID
+        setText('e-login', HUB.failText(res));
+        return;
+      }
+      if (!Array.isArray(res.apps) || !HUB.isToken(res.token)) { setStep('id', true); setText('e-login', HUB.MESSAGES.outdated); return; }
+      clearLock();
+      var changed = !!res.pinChanged;
+      var s = HUB.makeSession(res, state.deviceId, Date.now(), CONFIG.sessionHours, VARIANT);
+      setStep('id');
+      saveSession(s);
+      setBanner(changed ? 'info' : '', changed ? HUB.MESSAGES.pinSaved : '');
+      showHome(true);
     }).catch(function (err) {
       state.busy = false;
-      state.salt = '';
       setText('status-login', '');
+      setStep('id', true);
       setText('e-login', netText(err));
     });
   }
@@ -615,9 +710,8 @@ var HUB_APP = (function () {
   }
 
   function showLogin(message) {
-    state.pin = '';
     state.busy = false;
-    renderPinDots();
+    setStep('id', true);
     setText('status-login', '');
     setText('e-login', message || '');
     showScreen('login');
@@ -703,10 +797,12 @@ var HUB_APP = (function () {
   function refreshFromCore() {
     var s = state.session;
     if (!s || !state.online || HUB.isCoreUrlUnset(coreUrl())) return Promise.resolve();
-    return apiCheckLogin(s.pinHash).then(function (res) {
-      if (!state.session || state.session.pinHash !== s.pinHash) return;
+    return apiCheckSession(s).then(function (res) {
+      if (!state.session || state.session.token !== s.token) return;
       if (res && res.ok && Array.isArray(res.apps)) {
-        var n = HUB.makeSession(res, s.pinHash, s.deviceId || state.deviceId, s.createdAt, CONFIG.sessionHours, VARIANT);
+        var n = HUB.makeSession(res, s.deviceId || state.deviceId, s.createdAt, CONFIG.sessionHours, VARIANT);
+        n.token = s.token;
+        n.deviceId = s.deviceId;
         n.expiresAt = s.expiresAt;
         saveSession(n);
         renderHome();
@@ -714,7 +810,7 @@ var HUB_APP = (function () {
         updateOnlineBanner();
         return;
       }
-      if (res && !res.ok && (res.reason === 'inactive' || res.reason === 'norole' || HUB.countsAsWrong(res))) {
+      if (res && !res.ok && (res.reason === 'inactive' || res.reason === 'norole' || res.reason === 'expired' || HUB.countsAsWrong(res))) {
         doLogout(res.reason === 'inactive' || res.reason === 'norole' ? HUB.failText(res) : HUB.MESSAGES.expired);
       }
     }).catch(function () {
@@ -732,8 +828,8 @@ var HUB_APP = (function () {
       refreshFromCore();
       return;
     }
-    if (r.reason === 'bad' || r.reason === 'expired') lsDel(HUB.SESSION_KEY);
-    showLogin(r.reason === 'expired' ? HUB.MESSAGES.expired : '');
+    if (r.reason === 'bad' || r.reason === 'expired' || r.reason === 'old') lsDel(HUB.SESSION_KEY);
+    showLogin(r.reason === 'expired' ? HUB.MESSAGES.expired : (r.reason === 'old' ? HUB.MESSAGES.oldSession : ''));
     updateOnlineBanner();
   }
 
@@ -747,6 +843,7 @@ var HUB_APP = (function () {
     if (act === 'pin-del') { pinDel(); return; }
     if (act === 'pin-clear') { pinClear(); return; }
     if (act === 'logout') { doLogout(''); return; }
+    if (act === 'login-back') { if (!state.busy) setStep('id'); return; }
   }
 
   function onKey(ev) {
@@ -755,7 +852,8 @@ var HUB_APP = (function () {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (/^[0-9]$/.test(ev.key)) { pinKey(ev.key); ev.preventDefault(); }
     else if (ev.key === 'Backspace') { pinDel(); ev.preventDefault(); }
-    else if (ev.key === 'Escape') { pinClear(); }
+    else if (ev.key === 'Escape' || ev.key === 'Esc') { pinClear(); ev.preventDefault(); }
+    else if (ev.key === 'Enter') { pinEnter(); ev.preventDefault(); }
   }
 
   // Another tab (or another QCC app) logged out or in: follow it.
@@ -763,7 +861,7 @@ var HUB_APP = (function () {
     if (ev.key !== HUB.SESSION_KEY && ev.key !== null) return;
     var r = HUB.readSession(lsGet(HUB.SESSION_KEY), Date.now(), VARIANT);
     if (!r.ok && state.session) { state.session = null; stopExpiryTimer(); showLogin(''); }
-    else if (r.ok && (!state.session || state.session.pinHash !== r.session.pinHash)) { state.session = r.session; showHome(false); }
+    else if (r.ok && (!state.session || state.session.token !== r.session.token)) { state.session = r.session; showHome(false); }
   }
 
   function boot() {
