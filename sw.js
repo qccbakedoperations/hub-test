@@ -3,9 +3,9 @@
  * The cache is only the offline fallback. A new version takes over at once.
  * Cache name and prefix are filled in by src/build.js.
  */
-var CACHE = 'hub-test-shell-v4';
+var CACHE = 'hub-test-shell-v5';
 var CACHE_PREFIX = 'hub-test-shell-';
-var ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+var ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
